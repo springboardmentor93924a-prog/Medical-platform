@@ -1,4 +1,4 @@
-import { API_BASE } from "../../services/api";
+import { API_BASE, apiFetch } from "../../services/api";
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -11,6 +11,8 @@ import {
   Search,
   ShieldCheck,
   Siren,
+  Trash2,
+  X,
 } from "lucide-react";
 
 const API = `${API_BASE}`;
@@ -22,6 +24,16 @@ export default function ExpiryTracking() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("ALL");
+
+  const [writeOffBatch, setWriteOffBatch] = useState(null);
+  const [writeOffForm, setWriteOffForm] = useState({
+    quantity: "",
+    reason: "",
+    notes: "",
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const token = sessionStorage.getItem("medistock_token");
 
@@ -124,6 +136,76 @@ export default function ExpiryTracking() {
       return first - second;
     });
 
+  function openWriteOff(item) {
+    setWriteOffBatch(item);
+    setWriteOffForm({
+      quantity: String(item.quantity ?? ""),
+      reason: "",
+      notes: "",
+    });
+    setActionError("");
+    setNotice("");
+  }
+
+  function closeWriteOff() {
+    if (submitting) return;
+    setWriteOffBatch(null);
+    setActionError("");
+  }
+
+  async function submitWriteOff(event) {
+    event.preventDefault();
+
+    if (!writeOffBatch) return;
+
+    const quantity = Number(writeOffForm.quantity);
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setActionError("Enter a whole number of units to write off.");
+      return;
+    }
+
+    if (quantity > writeOffBatch.quantity) {
+      setActionError(
+        `This batch has only ${writeOffBatch.quantity} unit(s) available.`
+      );
+      return;
+    }
+
+    if (!writeOffForm.reason.trim()) {
+      setActionError("A reason is required for the write-off record.");
+      return;
+    }
+
+    setSubmitting(true);
+    setActionError("");
+
+    try {
+      await apiFetch("/returns/write-off", {
+        method: "POST",
+        body: JSON.stringify({
+          inventoryId: writeOffBatch.inventoryId,
+          returnQuantity: quantity,
+          returnReason: writeOffForm.reason.trim(),
+          notes: writeOffForm.notes.trim() || null,
+        }),
+      });
+
+      setNotice(
+        `Wrote off ${quantity} unit(s) of ${medicineName(
+          writeOffBatch.medicineId
+        )} (${writeOffBatch.batchNumber || "batch"}). Stock has been deducted.`
+      );
+
+      setWriteOffBatch(null);
+      await loadData();
+    } catch (err) {
+      setActionError(err.message || "Unable to record this write-off.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="min-h-full space-y-7 bg-gradient-to-br from-slate-50 via-white to-teal-50/40 p-4 transition-colors dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 md:p-7 lg:p-8">
        
@@ -171,6 +253,13 @@ export default function ExpiryTracking() {
             <p className="font-bold">Unable to load expiry records</p>
             <p className="mt-1">{error}</p>
           </div>
+        </div>
+      )}
+
+      {notice && (
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+          <CheckCircle2 size={20} className="mt-0.5 shrink-0" />
+          <p>{notice}</p>
         </div>
       )}
 
@@ -317,6 +406,7 @@ export default function ExpiryTracking() {
                   <th className="whitespace-nowrap px-5 py-4">Expiry Date</th>
                   <th className="whitespace-nowrap px-5 py-4">Time Remaining</th>
                   <th className="whitespace-nowrap px-5 py-4">Status</th>
+                  <th className="whitespace-nowrap px-5 py-4">Action</th>
                 </tr>
               </thead>
 
@@ -403,6 +493,23 @@ export default function ExpiryTracking() {
                           {statusLabels[status]}
                         </span>
                       </td>
+
+                      <td className="whitespace-nowrap px-5 py-4">
+                        {status === "EXPIRED" && item.quantity > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => openWriteOff(item)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-700"
+                          >
+                            <Trash2 size={14} />
+                            Write off
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400 dark:text-slate-500">
+                            —
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -415,9 +522,126 @@ export default function ExpiryTracking() {
       <footer className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs leading-6 text-slate-500 dark:text-slate-400">
         <strong className="text-slate-700 dark:text-slate-300">Expiry policy:</strong> Batches
         past their expiry date are marked Expired. Batches expiring within
-        30 days are marked Expiring Soon. This page reports status only; it
-        does not delete stock or change inventory quantities.
+        30 days are marked Expiring Soon. Expired batches can be written off
+        here: the stock is deducted immediately, a stock movement is recorded
+        and the entry appears in Medicine Returns. Nothing is deleted, and
+        batches that have not expired cannot be written off.
       </footer>
+
+      {writeOffBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5 dark:border-slate-800">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Write off expired stock
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  {medicineName(writeOffBatch.medicineId)} ·{" "}
+                  {writeOffBatch.batchNumber || "no batch number"} · expires{" "}
+                  {writeOffBatch.expiryDate}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeWriteOff}
+                disabled={submitting}
+                className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={submitWriteOff} className="space-y-4 p-5">
+              <p className="rounded-xl bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+                Available in this batch: <strong>{writeOffBatch.quantity}</strong>{" "}
+                unit(s). Approving this write-off deducts the quantity from
+                stock immediately.
+              </p>
+
+              {actionError && (
+                <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                  {actionError}
+                </p>
+              )}
+
+              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                Quantity to write off
+                <input
+                  type="number"
+                  min="1"
+                  max={writeOffBatch.quantity}
+                  value={writeOffForm.quantity}
+                  onChange={(event) =>
+                    setWriteOffForm({
+                      ...writeOffForm,
+                      quantity: event.target.value,
+                    })
+                  }
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  required
+                />
+              </label>
+
+              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                Reason
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={writeOffForm.reason}
+                  onChange={(event) =>
+                    setWriteOffForm({
+                      ...writeOffForm,
+                      reason: event.target.value,
+                    })
+                  }
+                  placeholder="e.g. Batch expired on 2026-09-30 and cannot be dispensed"
+                  className="mt-1.5 w-full resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  required
+                />
+              </label>
+
+              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                Notes <span className="font-normal text-slate-400">(optional)</span>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={writeOffForm.notes}
+                  onChange={(event) =>
+                    setWriteOffForm({
+                      ...writeOffForm,
+                      notes: event.target.value,
+                    })
+                  }
+                  className="mt-1.5 w-full resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </label>
+
+              <div className="flex justify-end gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={closeWriteOff}
+                  disabled={submitting}
+                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+                >
+                  <Trash2 size={16} />
+                  {submitting ? "Writing off..." : "Confirm write-off"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

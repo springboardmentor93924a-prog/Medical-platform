@@ -42,9 +42,10 @@ body. A deactivated account is rejected on its next request.
 | Purchase orders — receive | yes | yes | yes | no |
 | Purchase orders — `/{id}/items` | yes | yes | yes | yes |
 | Purchase orders — `my-orders` | no | no | no | yes |
-| Returns — list | no | yes | no | yes |
-| Returns — create | no | no | no | yes |
-| Returns — decision | no | yes | no | no |
+| Returns - list | no | yes | no | yes |
+| Returns - create (supplier) | no | no | no | yes |
+| Returns - expired write-off | no | yes | no | no |
+| Returns - decision | no | yes | no | no |
 | FEFO / Dispatch | yes | yes | no | no |
 | AI recommendations | yes | yes | no | no |
 | Assistant chat | yes | yes | no | no |
@@ -303,13 +304,18 @@ writes audit rows and notifies the supplier.
 
 ## Medicine returns
 
-Suppliers submit a return for their own stock; pharmacists decide. Inventory is
-only adjusted when the return is approved and restock-eligible.
+Two flows share one table:
+
+1. **Supplier return** — a supplier asks to send their own stock back; a
+   pharmacist approves or rejects it.
+2. **Expired write-off** — a pharmacist removes expired stock immediately. It is
+   recorded as already approved, because there is no second party to approve.
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| GET | `/api/returns` | PHARMACIST, SUPPLIER | pharmacist sees supplier returns; supplier sees own rows |
-| POST | `/api/returns` | SUPPLIER | 201 |
+| GET | `/api/returns` | PHARMACIST, SUPPLIER | pharmacist sees supplier returns **and** write-offs; supplier sees only their own supplier returns |
+| POST | `/api/returns` | SUPPLIER | 201, status `PENDING` |
+| POST | `/api/returns/write-off` | PHARMACIST | 201, status `APPROVED`, stock deducted immediately |
 | PUT | `/api/returns/{returnId}/decision` | PHARMACIST | `APPROVE` / `REJECT` |
 
 ```json
@@ -325,13 +331,35 @@ POST /api/returns
 - A supplier may only return batches belonging to their own supplier record.
 - `customerName` / `customerContact` are ignored (supplier returns only).
 
+### Expired write-off
+
+```json
+POST /api/returns/write-off
+{ "inventoryId": 2, "returnQuantity": 5,
+  "returnReason": "Batch expired on 2026-11-10",
+  "notes": "Removed from shelf during expiry check" }
+```
+
+- Pharmacist only (`403` for every other role).
+- The batch **must already be expired** (`expiryDate` before today) → otherwise
+  `400 Only expired batches can be written off`.
+- `returnQuantity` ≥ 1 and may not exceed the batch quantity.
+- Creates a `EXPIRED_WRITE_OFF` record with `medicineCondition=EXPIRED`,
+  `returnStatus=APPROVED`, `createdBy`/`processedBy` = the pharmacist.
+- Deducts the quantity and writes an `OUT` stock movement
+  (`Expired write-off. Return ID: <id>`) in the same transaction.
+- Response: the same return record shape as above.
+
 ```json
 PUT /api/returns/7/decision
 { "decision": "APPROVE", "notes": "Credit note raised" }
 ```
 
-`decision`: `APPROVE` or `REJECT` (anything else → 400).
-Response: the return record — `returnId`, `returnType`, `inventoryId`,
+`decision`: `APPROVE` or `REJECT` (anything else → 400). Only `PENDING`
+supplier returns can be decided — write-offs are already approved.
+
+Response: the return record — `returnId`, `returnType`
+(`SUPPLIER_RETURN` / `EXPIRED_WRITE_OFF`), `inventoryId`,
 `supplierId`, `returnQuantity`, `returnReason`, `medicineCondition`,
 `restockEligible`, `returnStatus` (`PENDING`/`APPROVED`/`REJECTED`),
 `createdBy`, `processedBy`, `returnDate`, `createdAt`, `processedAt`, `notes`.

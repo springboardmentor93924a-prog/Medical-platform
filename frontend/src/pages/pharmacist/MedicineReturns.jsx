@@ -90,10 +90,12 @@ export default function MedicineReturns() {
       if (results[0].status === "fulfilled") {
         const allReturns = getList(results[0].value);
 
-        // Pharmacist page displays supplier returns only.
+        // Pharmacist sees supplier returns plus expired write-offs.
         setReturns(
           allReturns.filter(
-            (item) => item.returnType === "SUPPLIER_RETURN"
+            (item) =>
+              item.returnType === "SUPPLIER_RETURN" ||
+              item.returnType === "EXPIRED_WRITE_OFF"
           )
         );
       } else {
@@ -252,12 +254,13 @@ export default function MedicineReturns() {
                 </p>
 
                 <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-                  Supplier Medicine Returns
+                  Supplier Returns &amp; Write-offs
                 </h1>
 
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-                  Review supplier return requests and approve or reject
-                  them. Approved returns are deducted from inventory.
+                  Review supplier return requests and approve or reject them.
+                  Expired-stock write-offs are recorded automatically and are
+                  already deducted from inventory.
                 </p>
               </div>
             </div>
@@ -297,9 +300,9 @@ export default function MedicineReturns() {
         {/* Summary */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Summary
-            title="Total Requests"
+            title="Total Records"
             value={totalCount}
-            subtitle="All supplier return requests"
+            subtitle="Supplier returns and write-offs"
             icon={<ClipboardList size={21} />}
             color="teal"
           />
@@ -315,7 +318,7 @@ export default function MedicineReturns() {
           <Summary
             title="Approved"
             value={approvedCount}
-            subtitle="Approved supplier returns"
+            subtitle="Approved returns and write-offs"
             icon={<CheckCircle2 size={21} />}
             color="green"
           />
@@ -335,10 +338,11 @@ export default function MedicineReturns() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                  Supplier Return Requests
+                  Return &amp; Write-off History
                 </h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  Approve or reject pending requests submitted by suppliers.
+                  Approve or reject pending supplier requests. Expired
+                  write-offs are listed for the audit trail.
                 </p>
               </div>
 
@@ -377,7 +381,7 @@ export default function MedicineReturns() {
           {loading ? (
             <div className="flex items-center justify-center gap-3 p-16 text-slate-500">
               <LoaderCircle size={22} className="animate-spin text-teal-600" />
-              Loading supplier return requests...
+              Loading return records...
             </div>
           ) : filteredReturns.length === 0 ? (
             <div className="px-5 py-16 text-center">
@@ -386,11 +390,11 @@ export default function MedicineReturns() {
               </div>
 
               <h3 className="font-semibold text-slate-800 dark:text-slate-200">
-                No supplier return requests found
+                No return records found
               </h3>
 
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                Supplier requests will appear here when they are submitted.
+                Supplier requests and expired write-offs will appear here.
               </p>
             </div>
           ) : (
@@ -399,8 +403,9 @@ export default function MedicineReturns() {
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
                   <tr>
                     <th className="px-5 py-4">Return ID</th>
+                    <th className="px-5 py-4">Type</th>
                     <th className="px-5 py-4">Medicine / Batch</th>
-                    <th className="px-5 py-4">Supplier</th>
+                    <th className="px-5 py-4">Source</th>
                     <th className="px-5 py-4">Quantity</th>
                     <th className="px-5 py-4">Condition</th>
                     <th className="px-5 py-4">Reason</th>
@@ -420,6 +425,8 @@ export default function MedicineReturns() {
 
                     const pending = item.returnStatus === "PENDING";
                     const processing = processingId === item.returnId;
+                    const isWriteOff =
+                      item.returnType === "EXPIRED_WRITE_OFF";
 
                     return (
                       <tr
@@ -428,6 +435,18 @@ export default function MedicineReturns() {
                       >
                         <td className="px-5 py-4 font-bold text-slate-800 dark:text-slate-200">
                           #{item.returnId}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <span
+                            className={`whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold ring-1 ring-inset ${
+                              isWriteOff
+                                ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30"
+                                : "bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/30"
+                            }`}
+                          >
+                            {isWriteOff ? "Write-off" : "Supplier"}
+                          </span>
                         </td>
 
                         <td className="px-5 py-4">
@@ -441,10 +460,17 @@ export default function MedicineReturns() {
                         </td>
 
                         <td className="px-5 py-4">
-                          <span className="inline-flex items-center gap-2 font-medium text-slate-700 dark:text-slate-300">
-                            <Truck size={16} className="text-teal-600" />
-                            {supplierName(item.supplierId)}
-                          </span>
+                          {isWriteOff ? (
+                            <span className="inline-flex items-center gap-2 font-medium text-slate-600 dark:text-slate-300">
+                              <Package size={16} className="text-rose-500" />
+                              Expired stock
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-2 font-medium text-slate-700 dark:text-slate-300">
+                              <Truck size={16} className="text-teal-600" />
+                              {supplierName(item.supplierId)}
+                            </span>
+                          )}
                         </td>
 
                         <td className="px-5 py-4 font-bold text-slate-800 dark:text-slate-200">
@@ -474,7 +500,7 @@ export default function MedicineReturns() {
                         </td>
 
                         <td className="px-5 py-4">
-                          {pending ? (
+                          {pending && !isWriteOff ? (
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
@@ -506,6 +532,10 @@ export default function MedicineReturns() {
                                 Reject
                               </button>
                             </div>
+                          ) : isWriteOff ? (
+                            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                              Recorded
+                            </span>
                           ) : (
                             <span className="text-xs text-slate-400">
                               Processed
@@ -521,7 +551,7 @@ export default function MedicineReturns() {
           )}
 
           <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-            Showing {filteredReturns.length} of {returns.length} supplier return records
+            Showing {filteredReturns.length} of {returns.length} return and write-off records
           </div>
         </section>
       </div>

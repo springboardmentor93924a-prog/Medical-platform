@@ -1,6 +1,7 @@
 
 package com.medistock.service;
 
+import com.medistock.dto.ExpiredWriteOffRequest;
 import com.medistock.dto.MedicineReturnDecisionRequest;
 import com.medistock.dto.MedicineReturnRequest;
 import com.medistock.entity.Inventory;
@@ -333,8 +334,103 @@ public class MedicineReturnService {
         return returnRepository.save(medicineReturn);
     }
 
+    // PHARMACIST: Write off an expired batch. Recorded immediately and
+    // deducted from stock - no second approval step.
+    @Transactional
+    public MedicineReturn writeOffExpired(ExpiredWriteOffRequest request) {
+
+        User user = getCurrentUser();
+        validatePharmacist(user);
+
+        if (request.getInventoryId() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Inventory batch is required");
+        }
+
+        if (request.getReturnQuantity() == null
+                || request.getReturnQuantity() <= 0) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Write-off quantity must be greater than zero");
+        }
+
+        if (request.getReturnReason() == null
+                || request.getReturnReason().isBlank()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Write-off reason is required");
+        }
+
+        // Lock inventory to prevent concurrent stock updates.
+        Inventory inventory = inventoryRepository
+                .findByIdForUpdate(request.getInventoryId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Inventory batch not found"));
+
+        if (inventory.getExpiryDate() == null
+                || !inventory.getExpiryDate().isBefore(LocalDate.now())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Only expired batches can be written off");
+        }
+
+        int quantity = request.getReturnQuantity();
+
+        if (inventory.getQuantity() < quantity) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Write-off quantity exceeds available stock");
+        }
+
+        MedicineReturn medicineReturn = new MedicineReturn();
+
+        medicineReturn.setReturnType("EXPIRED_WRITE_OFF");
+        medicineReturn.setInventoryId(inventory.getInventoryId());
+        medicineReturn.setSupplierId(inventory.getSupplierId());
+
+        medicineReturn.setCustomerName(null);
+        medicineReturn.setCustomerContact(null);
+
+        medicineReturn.setReturnQuantity(quantity);
+        medicineReturn.setReturnReason(request.getReturnReason().trim());
+        medicineReturn.setMedicineCondition("EXPIRED");
+
+        medicineReturn.setCreatedBy(user.getUserId());
+        medicineReturn.setReturnDate(LocalDate.now());
+        medicineReturn.setReturnStatus("APPROVED");
+        medicineReturn.setRestockEligible(false);
+        medicineReturn.setNotes(
+                request.getNotes() == null || request.getNotes().isBlank()
+                        ? null
+                        : request.getNotes().trim());
+
+        medicineReturn.setProcessedBy(user.getUserId());
+        medicineReturn.setProcessedAt(LocalDateTime.now());
+
+        MedicineReturn saved = returnRepository.save(medicineReturn);
+
+        // Deduct stock immediately - the write-off is already approved.
+        inventory.setQuantity(inventory.getQuantity() - quantity);
+        inventoryRepository.save(inventory);
+
+        stockLogRepository.save(new StockLog(
+                inventory.getInventoryId(),
+                "OUT",
+                -quantity,
+                user.getUserId(),
+                "Expired write-off. Return ID: " + saved.getReturnId()
+        ));
+
+        return saved;
+    }
+
     // SUPPLIER: Own requests only.
-    // PHARMACIST: All supplier return requests.
+    // PHARMACIST: All return requests (supplier returns + write-offs).
     @Transactional(readOnly = true)
     public List<MedicineReturn> getAllReturns() {
 
@@ -343,18 +439,18 @@ public class MedicineReturnService {
 
         if ("PHARMACIST".equals(role)) {
 
-            return returnRepository
-                    .findByReturnTypeOrderByCreatedAtDesc(
-                            "SUPPLIER_RETURN");
+            return returnRepository.findAllByOrderByCreatedAtDesc();
         }
 
         if ("SUPPLIER".equals(role)) {
 
             Supplier supplier = getSupplierForUser(user);
 
+            // Suppliers never see internal expired write-offs.
             return returnRepository
-                    .findBySupplierIdOrderByCreatedAtDesc(
-                            supplier.getSupplierId());
+                    .findBySupplierIdAndReturnTypeOrderByCreatedAtDesc(
+                            supplier.getSupplierId(),
+                            "SUPPLIER_RETURN");
         }
 
         throw new ResponseStatusException(

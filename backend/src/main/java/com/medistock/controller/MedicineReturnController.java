@@ -1,6 +1,7 @@
 
 package com.medistock.controller;
 
+import com.medistock.dto.ExpiredWriteOffRequest;
 import com.medistock.dto.MedicineReturnDecisionRequest;
 import com.medistock.dto.MedicineReturnRequest;
 import com.medistock.entity.MedicineReturn;
@@ -32,6 +33,17 @@ public class MedicineReturnController {
 
         MedicineReturn result =
                 medicineReturnService.createReturn(request);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(result);
+    }
+
+    // Write off an expired batch (pharmacist only, approved immediately).
+    @PostMapping("/write-off")
+    public ResponseEntity<MedicineReturn> writeOffExpired(
+            @Valid @RequestBody ExpiredWriteOffRequest request) {
+
+        MedicineReturn result =
+                medicineReturnService.writeOffExpired(request);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }

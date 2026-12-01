@@ -43,6 +43,12 @@ public interface MedicineReturnRepository
             Long supplierId
     );
 
+    // Supplier return history for one return type only
+    List<MedicineReturn> findBySupplierIdAndReturnTypeOrderByCreatedAtDesc(
+            Long supplierId,
+            String returnType
+    );
+
     // Filter by date range
     @Query("""
         SELECT r FROM MedicineReturn r

@@ -239,7 +239,7 @@ Backup & Restore is a tab **inside System Monitoring**, not a separate item.
 | `PurchaseOrders.jsx` | list, approve / reject / cancel |
 | `StockManagement.jsx` | batches, stock in/out |
 | `StockMovements.jsx` | movement history |
-| `ExpiryTracking.jsx` | expired / expiring batches |
+| `ExpiryTracking.jsx` | expired / expiring batches, with expired write-off |
 | `Reports.jsx` | 7 CSV exports + print |
 | `Users.jsx` | user CRUD, activate/deactivate |
 | `Notifications.jsx` | inbox, filters, mark read |
@@ -254,6 +254,12 @@ Backup & Restore is a tab **inside System Monitoring**, not a separate item.
 `Categories`, `Inventory`, `FefoDispensing` (*Dispatch Medicine*),
 `ExpiryTracking`, `AiRecommendations`, `MedicineReturns`, `PurchaseOrders`,
 `Suppliers`, `Reports`, `MyProfile`, `PharmacistNotifications`.
+
+`ExpiryTracking` has a **Write off** action on expired, non-empty batches:
+quantity + reason are required, the modal posts to `/api/returns/write-off`,
+stock is deducted immediately and a success banner appears.
+`MedicineReturns` lists both supplier returns (approve / reject) and expired
+write-offs (already approved, read-only), each tagged with its type.
 
 ### Staff (`src/pages/staff`)
 

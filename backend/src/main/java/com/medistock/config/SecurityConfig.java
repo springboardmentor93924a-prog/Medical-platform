@@ -110,6 +110,11 @@ public class SecurityConfig {
 
                 .requestMatchers(
                         HttpMethod.POST,
+                        "/api/returns/write-off"
+                ).hasRole("PHARMACIST")
+
+                .requestMatchers(
+                        HttpMethod.POST,
                         "/api/returns"
                 ).hasRole("SUPPLIER")
 
